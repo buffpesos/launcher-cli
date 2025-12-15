@@ -1,0 +1,99 @@
+#!/bin/bash
+
+# Launch Script - Opens IDE, CLI tool, and terminal for current project
+CONFIG_FILE="$HOME/.config/launch/launch.config"
+
+# Load configuration
+if [[ ! -f "$CONFIG_FILE" ]]; then
+    echo "Error: Config file not found at $CONFIG_FILE" >&2
+    exit 1
+fi
+
+source "$CONFIG_FILE"
+
+# Function to display menu and get selection
+select_option() {
+    local prompt="$1"
+    shift
+    local options=("$@")
+
+    echo "$prompt" > /dev/tty
+    for i in "${!options[@]}"; do
+        IFS='|' read -r cmd name <<< "${options[$i]}"
+        echo "  $((i+1))) $name" > /dev/tty
+    done
+
+    while true; do
+        read -p "Enter selection (1-${#options[@]}): " choice < /dev/tty > /dev/tty
+        if [[ "$choice" =~ ^[0-9]+$ ]] && [ "$choice" -ge 1 ] && [ "$choice" -le "${#options[@]}" ]; then
+            IFS='|' read -r cmd name <<< "${options[$((choice-1))]}"
+            echo "$cmd"
+            return 0
+        else
+            echo "Invalid selection. Please try again." > /dev/tty
+        fi
+    done
+}
+
+# Get current directory
+PROJECT_DIR="$(pwd)"
+
+# Check for -d flag (use defaults)
+USE_DEFAULTS=false
+if [[ "$1" == "-d" ]]; then
+    USE_DEFAULTS=true
+fi
+
+# Select IDE and CLI tool
+if [[ "$USE_DEFAULTS" == true ]]; then
+    IDE_CMD="$DEFAULT_IDE"
+    CLI_CMD="$DEFAULT_CLI"
+else
+    # Interactive mode
+    echo "" > /dev/tty
+    IDE_CMD=$(select_option "Select IDE:" "${IDES[@]}")
+
+    echo "" > /dev/tty
+    CLI_CMD=$(select_option "Select CLI tool:" "${CLI_TOOLS[@]}")
+fi
+
+echo "" > /dev/tty
+if [[ "$USE_DEFAULTS" == true ]]; then
+    echo "Launching with defaults..." > /dev/tty
+else
+    echo "Launching development environment..." > /dev/tty
+fi
+echo "  Project: $PROJECT_DIR" > /dev/tty
+echo "  IDE: $IDE_CMD" > /dev/tty
+echo "  CLI Tool: $CLI_CMD" > /dev/tty
+echo "" > /dev/tty
+
+# Open IDE
+if command -v "$IDE_CMD" &> /dev/null; then
+    "$IDE_CMD" "$PROJECT_DIR" &
+else
+    echo "Warning: $IDE_CMD command not found" > /dev/tty
+fi
+
+# Open iTerm2 with CLI tool
+if [[ "$TERMINAL" == "iterm2" ]]; then
+    osascript <<EOF
+tell application "iTerm"
+    activate
+    create window with default profile
+    tell current session of current window
+        write text "cd \"$PROJECT_DIR\" && $CLI_CMD"
+    end tell
+end tell
+EOF
+else
+    # Fallback to default Terminal.app
+    osascript <<EOF
+tell application "Terminal"
+    activate
+    do script "cd \"$PROJECT_DIR\" && $CLI_CMD"
+end tell
+EOF
+fi
+
+echo "Environment launched successfully!" > /dev/tty
